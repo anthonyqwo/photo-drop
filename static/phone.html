@@ -1,0 +1,568 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#111114">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Photo Drop · 遙控</title>
+<style>
+  :root { --bg: #111114; --card: #1c1c22; --line: #2c2c35; --fg: #f2f2f5; --dim: #8b8b98;
+          --accent: #ffb547; --accent-ink: #1a1200; --red: #ff5d5d; --green: #3ddc84; }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { background: var(--bg); color: var(--fg); min-height: 100%;
+    font-family: -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; }
+  body { padding: calc(env(safe-area-inset-top) + 12px) 14px calc(env(safe-area-inset-bottom) + 150px); }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  header h1 { font-size: 20px; font-weight: 800; flex: 1; }
+  header h1 span { color: var(--accent); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--red); transition: background .3s; }
+  .dot.on { background: var(--green); }
+  .pill { padding: 7px 14px; border-radius: 999px; background: var(--card); font-size: 14px; }
+  .pill.active { background: var(--red); color: #fff; }
+
+  /* 加入按鈕 */
+  .add { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%;
+    padding: 20px; border-radius: 18px; background: var(--accent); color: var(--accent-ink);
+    font-size: 19px; font-weight: 800; }
+  .add:active { transform: scale(.98); }
+  .add svg { width: 26px; height: 26px; }
+  input[type=file] { display: none; }
+  .opt { display: flex; align-items: center; justify-content: space-between; margin: 12px 4px 4px;
+    font-size: 15px; color: var(--dim); }
+  .switch { position: relative; width: 50px; height: 30px; border-radius: 999px; background: var(--line);
+    transition: background .2s; flex-shrink: 0; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px;
+    border-radius: 50%; background: #fff; transition: transform .2s; }
+  .switch.on { background: var(--green); }
+  .switch.on::after { transform: translateX(20px); }
+
+  /* 上傳進度 */
+  #uploads { margin-top: 10px; display: grid; gap: 6px; }
+  .up { background: var(--card); border-radius: 10px; padding: 9px 12px; font-size: 13px; color: var(--dim); }
+  .up .bar { height: 4px; background: var(--line); border-radius: 4px; margin-top: 6px; overflow: hidden; }
+  .up .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s; }
+  .up.err { color: var(--red); }
+  .up .acts { display: flex; gap: 8px; margin-top: 8px; }
+  .up .acts button { padding: 6px 14px; border-radius: 999px; background: var(--line); color: var(--fg);
+    font-size: 13px; font-weight: 700; }
+  .up .acts button.go { background: var(--accent); color: var(--accent-ink); }
+  .note { display: none; margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.6;
+    background: #33270f; color: var(--accent); }
+  .note.show { display: block; }
+  .pill.locked { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+
+  h2 { font-size: 14px; color: var(--dim); font-weight: 600; margin: 20px 4px 10px; display: flex; justify-content: space-between; }
+  #grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .tile { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--card);
+    outline: 3px solid transparent; outline-offset: -3px; transition: outline-color .2s, transform .1s; }
+  .tile:active { transform: scale(.96); }
+  .tile img, .tile video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+  .tile .ph { width: 100%; height: 100%; display: grid; place-items: center; font-size: 34px;
+    background: linear-gradient(135deg, #2a2435, #1a1a22); }
+  .tile .n { position: absolute; left: 6px; top: 6px; font-size: 11px; font-weight: 700;
+    background: #000a; padding: 2px 7px; border-radius: 999px; }
+  .tile .vid { position: absolute; right: 6px; bottom: 6px; font-size: 11px; background: #000a;
+    padding: 2px 7px; border-radius: 999px; }
+  .tile .warn { position: absolute; right: 6px; top: 6px; font-size: 11px; font-weight: 700; background: var(--red);
+    color: #fff; padding: 2px 7px; border-radius: 999px; }
+  .tile.live { outline-color: var(--accent); }
+  .tile.live::after { content: "投影中"; position: absolute; left: 0; right: 0; bottom: 0; padding: 4px;
+    text-align: center; font-size: 12px; font-weight: 800; background: var(--accent); color: var(--accent-ink); }
+  .editing .tile::before { content: "✕"; position: absolute; z-index: 2; right: 6px; top: 6px; width: 26px; height: 26px;
+    border-radius: 50%; background: var(--red); color: #fff; display: grid; place-items: center; font-size: 14px; font-weight: 800; }
+  .editing .tile { animation: wob .25s infinite alternate; }
+  @keyframes wob { from { transform: rotate(-1deg); } to { transform: rotate(1deg); } }
+  .empty { grid-column: 1 / -1; text-align: center; color: var(--dim); padding: 40px 0; font-size: 14px; line-height: 1.8; }
+
+  /* 底部遙控列 */
+  #dock { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 14px calc(env(safe-area-inset-bottom) + 10px);
+    background: #111114ee; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border-top: 1px solid var(--line); display: grid; gap: 8px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .row button { background: var(--card); border-radius: 14px; padding: 14px 6px; font-size: 15px; font-weight: 700; }
+  .row button:active { background: var(--line); }
+  .row button.on { background: var(--accent); color: var(--accent-ink); }
+  #videoRow { display: none; }
+  #videoRow.show { display: grid; }
+
+  /* PIN */
+  #pinBox { position: fixed; inset: 0; background: var(--bg); display: none; align-items: center; justify-content: center;
+    flex-direction: column; gap: 14px; z-index: 20; padding: 30px; text-align: center; }
+  #pinBox.show { display: flex; }
+  #pinBox input { font-size: 32px; letter-spacing: .4em; text-align: center; width: 200px; padding: 10px;
+    border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--fg); }
+  #pinBox button { padding: 12px 30px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-weight: 800; }
+  #toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 14px);
+    transform: translate(-50%, calc(-100% - env(safe-area-inset-top) - 30px));
+    background: #fff; color: #000; padding: 9px 16px; border-radius: 18px; font-size: 14px; font-weight: 600;
+    transition: transform .3s; z-index: 30; width: max-content; max-width: calc(100vw - 28px);
+    text-align: center; line-height: 1.4; }
+  #toast.show { transform: translate(-50%, 0); }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot"></span>
+  <h1>Photo <span>Drop</span></h1>
+  <button class="pill" id="lockBtn" hidden></button>
+  <button class="pill" id="editBtn">編輯</button>
+</header>
+
+<button class="add" id="addBtn">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+  選照片／影片
+</button>
+<input type="file" id="picker" accept="image/*,video/*" multiple>
+<div class="opt" id="autoRow"><span>傳完直接投影</span><button class="switch on" id="autoSw" aria-label="傳完直接投影"></button></div>
+<div class="note" id="lockNote">主持人已鎖定投影：你傳的東西會先留在這裡，由主持人決定什麼時候投影。</div>
+<div class="note" id="awakeNote">上傳中請停在這個畫面、別讓螢幕鎖定。鎖定的話上傳會暫停，打開後會自動接著傳。</div>
+<div id="uploads"></div>
+
+<h2><span id="listTitle">已上傳（點一下就投影）</span><span id="count"></span></h2>
+<div id="grid"></div>
+
+<div id="dock">
+  <div class="row" id="videoRow">
+    <button id="vToggle">⏯ 播放／暫停</button>
+    <button id="vRestart">↺ 重播</button>
+    <button id="vMute">🔊 有聲</button>
+  </div>
+  <div class="row">
+    <button id="prevBtn">◀ 上一張</button>
+    <button id="blankBtn">黑屏</button>
+    <button id="nextBtn">下一張 ▶</button>
+  </div>
+</div>
+
+<div id="pinBox">
+  <div style="font-size:18px;font-weight:700">輸入電腦上顯示的 PIN</div>
+  <input id="pinInput" inputmode="numeric" maxlength="8" autocomplete="off">
+  <button id="pinOk">連線</button>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let PIN = new URLSearchParams(location.search).get("k") || localStorage.getItem("pd-pin") || "";
+if (PIN) localStorage.setItem("pd-pin", PIN);
+// 這支手機的身分：第一次打開時隨機產生，存在手機瀏覽器裡。
+// 電腦只會把這支手機自己傳的東西給它看。
+function makeDev() { return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join(""); }
+let DEV = "";
+try { DEV = localStorage.getItem("pd-dev") || ""; } catch (e) {}
+if (!/^[0-9a-f]{32}$/.test(DEV)) { DEV = makeDev(); try { localStorage.setItem("pd-dev", DEV); } catch (e) {} }
+const auth = () => "k=" + encodeURIComponent(PIN) + "&d=" + DEV;
+let lib = [], current = null, muted = false, editing = false;
+let locked = false, isAdmin = false, screenHevc = null;
+let autoShow = localStorage.getItem("pd-auto") !== "0";
+$("autoSw").classList.toggle("on", autoShow);
+
+const mediaUrl = (it) => "/media/" + encodeURIComponent(it.file) + "?" + auth();
+
+function toast(msg, ms = 1600) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), ms);
+}
+function buzz() { if (navigator.vibrate) navigator.vibrate(12); }
+
+async function api(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Pin": PIN, "X-Device": DEV },
+    body: JSON.stringify(body || {}) });
+  if (r.status === 403) askPin();
+  else if (r.status === 429) toast("PIN 錯太多次，被暫停 5 分鐘，請稍後再試", 4000);
+  else if (r.status === 423) toast("主持人已鎖定投影，請等主持人投影", 3000);
+  return r;
+}
+
+// ---------- PIN ----------
+function askPin() { $("pinBox").classList.add("show"); $("pinInput").focus(); }
+$("pinOk").onclick = () => {
+  PIN = $("pinInput").value.trim(); localStorage.setItem("pd-pin", PIN);
+  $("pinBox").classList.remove("show"); connect();
+};
+
+// ---------- 畫面 ----------
+function render() {
+  const grid = $("grid");
+  $("count").textContent = lib.length ? lib.length + " 個" : "";
+  grid.classList.toggle("editing", editing);
+  // 盡量重用既有縮圖，避免影片縮圖一直重載
+  const keyOf = (it) => it.id + "|" + (it.poster || "") + "|" + (it.codec === "hevc" && screenHevc === false ? "w" : "");
+  const old = new Map([...grid.querySelectorAll(".tile")].map(el => [el.dataset.key, el]));
+  grid.textContent = "";
+  if (!lib.length) {
+    grid.innerHTML = '<div class="empty">還沒有東西<br>按上面的按鈕選照片或影片，<br>可以前一天先傳好，現場點一下就投影</div>';
+  }
+  lib.forEach((it, i) => {
+    let el = old.get(keyOf(it));
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "tile"; el.dataset.id = it.id; el.dataset.key = keyOf(it);
+      if (it.kind === "video") {
+        // 縮圖只載小 JPEG，不在手機頁載整支影片（會佔住連線，讓上傳卡住）
+        if (it.poster) {
+          const img = document.createElement("img");
+          img.src = "/media/" + encodeURIComponent(it.poster) + "?" + auth();
+          el.appendChild(img);
+        } else {
+          el.insertAdjacentHTML("beforeend", '<div class="ph">🎬</div>');
+        }
+        el.insertAdjacentHTML("beforeend", '<span class="vid">▶ 影片</span>');
+        if (it.codec === "hevc" && screenHevc === false) el.insertAdjacentHTML("beforeend", '<span class="warn">⚠ 可能沒畫面</span>');
+      } else {
+        const img = document.createElement("img");
+        img.src = mediaUrl(it); img.loading = "lazy"; el.appendChild(img);
+      }
+      el.insertAdjacentHTML("beforeend", '<span class="n"></span>');
+      el.onclick = () => tap(el.dataset.id);
+    }
+    el.querySelector(".n").textContent = i + 1;
+    el.classList.toggle("live", it.id === current);
+    grid.appendChild(el);
+  });
+  const cur = lib.find(x => x.id === current);
+  $("videoRow").classList.toggle("show", !!cur && cur.kind === "video");
+  $("vMute").textContent = muted ? "🔇 靜音中" : "🔊 有聲";
+  $("vMute").classList.toggle("on", muted);
+  $("blankBtn").classList.toggle("on", !current);
+  // 鎖定投影：主持人（電腦）看到開關；手機看到提示，不能自己投影
+  $("lockBtn").hidden = !isAdmin;
+  $("lockBtn").textContent = locked ? "🔒 已鎖定投影" : "🔓 手機可投影";
+  $("lockBtn").classList.toggle("locked", locked);
+  const phoneLocked = locked && !isAdmin;
+  $("lockNote").classList.toggle("show", phoneLocked);
+  $("autoRow").style.display = phoneLocked ? "none" : "";
+  $("listTitle").textContent = phoneLocked ? "已上傳" : "已上傳（點一下就投影）";
+}
+
+async function tap(id) {
+  if (editing) {
+    if (confirm("從清單刪除這個檔案？")) { await api("/api/delete", { id }); buzz(); }
+    return;
+  }
+  showItem(id);
+}
+
+async function showItem(id) {
+  if (locked && !isAdmin) { toast("主持人已鎖定投影，請等主持人投影", 3000); return; }
+  buzz();
+  const before = current;
+  current = id; render();   // 先在手機上反應，感覺比較快
+  const r = await api("/api/show", { id });
+  if (!r.ok) { current = before; render(); }
+}
+
+function step(d) {
+  if (!lib.length) return;
+  let i = lib.findIndex(x => x.id === current);
+  i = i < 0 ? (d > 0 ? 0 : lib.length - 1) : Math.min(lib.length - 1, Math.max(0, i + d));
+  showItem(lib[i].id);
+}
+
+$("prevBtn").onclick = () => step(-1);
+$("nextBtn").onclick = () => step(1);
+$("blankBtn").onclick = () => { buzz(); current = null; render(); api("/api/blank"); };
+$("vToggle").onclick = () => { buzz(); api("/api/video", { action: "toggle" }); };
+$("vRestart").onclick = () => { buzz(); api("/api/video", { action: "restart" }); };
+$("vMute").onclick = () => { buzz(); muted = !muted; render(); api("/api/video", { action: muted ? "mute" : "unmute" }); };
+$("editBtn").onclick = () => {
+  editing = !editing; $("editBtn").textContent = editing ? "完成" : "編輯";
+  $("editBtn").classList.toggle("active", editing); render();
+};
+$("lockBtn").onclick = () => { buzz(); api("/api/lock", { on: !locked }); };
+$("autoSw").onclick = () => {
+  autoShow = !autoShow; localStorage.setItem("pd-auto", autoShow ? "1" : "0");
+  $("autoSw").classList.toggle("on", autoShow);
+};
+
+// ---------- 上傳 ----------
+// iPhone 選完影片會先在背景「壓縮」，這段時間網頁拿不到檔案，先給個提示
+let waitRow = null;
+function clearWait() { if (waitRow) { waitRow.remove(); waitRow = null; } }
+$("addBtn").onclick = () => {
+  clearWait();
+  $("picker").click();
+  setTimeout(() => {
+    waitRow = document.createElement("div");
+    waitRow.className = "up";
+    waitRow.innerHTML = '<div class="t">選好之後如果是影片，iPhone 會先「準備／壓縮」，影片越長要等越久，進度條出現前請先別離開這頁</div>';
+    $("uploads").prepend(waitRow);
+  }, 400);
+};
+// 注意：iPhone 從相簿選的影片是複製到暫存區的檔案，只要把 input 清空（value = ""）
+// 或讓它換成新的選擇，Safari 就會把暫存檔刪掉，之後的分段就讀不到、上傳卡在第一段。
+// 所以每次選完就把這個 input 換下來保留著，換一個新的 input 給下次選，等傳完才放掉。
+const busyInputs = new Set();
+function bindPicker(inp) {
+  inp.addEventListener("cancel", clearWait);
+  inp.onchange = async () => {
+    clearWait();
+    const files = [...inp.files];
+    if (!files.length) return;
+    const fresh = inp.cloneNode(); fresh.id = "picker";
+    inp.id = ""; inp.replaceWith(fresh); bindPicker(fresh);
+    busyInputs.add(inp);   // 保留舊的 input（連同裡面的檔案）直到全部傳完
+    let failed = false;
+    try {
+      let first = true;
+      for (const f of files) {
+        const item = await upload(f);
+        if (!item) failed = true;
+        if (item && first && autoShow && !(locked && !isAdmin)) { first = false; showItem(item.id); }
+      }
+    } finally {
+      // 有失敗的就一直留著，按「重試」時檔案才還讀得到
+      if (!failed) busyInputs.delete(inp);
+    }
+  };
+}
+bindPicker($("picker"));
+
+// 大張照片先在手機上縮到 2560px，傳比較快（投影機也用不到更高解析度）
+function shrink(file) {
+  return new Promise((resolve) => {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return resolve(file);
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const max = 2560, s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      if (s === 1 && file.size < 3e6) { URL.revokeObjectURL(url); return resolve(file); }
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob((b) => resolve(b && b.size < file.size
+        ? new File([b], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : file), "image/jpeg", 0.9);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+    img.src = url;
+  });
+}
+
+// 分段上傳：每段 4 MB，失敗自動重試、從斷掉的地方接著傳
+const CHUNK = 4 * 1024 * 1024;
+
+// 先把這一段讀進記憶體再送：讀不到檔案時會立刻知道，而不是請求默默卡住
+async function readChunk(f, offset) {
+  const blob = f.slice(offset, Math.min(f.size, offset + CHUNK));
+  const read = blob.arrayBuffer ? blob.arrayBuffer() : new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => res(fr.result); fr.onerror = () => rej(fr.error);
+    fr.readAsArrayBuffer(blob);
+  });
+  // 讀檔 15 秒沒反應也當作失敗，不要永遠卡著
+  return Promise.race([read, new Promise((_, rej) => setTimeout(() => rej(new Error("讀檔逾時")), 15000))]);
+}
+
+// 問電腦「這個上傳收到哪裡了」
+async function askOffset(uid) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch("/api/upload?id=" + uid, { headers: { "X-Pin": PIN, "X-Device": DEV }, signal: ctl.signal, cache: "no-store" });
+    return r.ok ? await r.json() : null;
+  } catch (e) { return null; } finally { clearTimeout(t); }
+}
+
+// 送一段。iPhone Safari 有時電腦明明收完也回應了，網頁卻一直等不到回應，
+// 所以送出後同時每 0.7 秒問電腦收到哪裡：
+//   - 電腦已收完這段 → 不等回應，直接往下傳
+//   - 電腦收到的量 25 秒都沒增加 → 連線大概死了，中斷重來
+function sendChunk(f, uid, offset, data, onProgress) {
+  return new Promise((resolve) => {
+    const end = offset + data.byteLength;
+    const ctl = new AbortController();
+    let done = false, asking = false, seen = -1, grewAt = Date.now();
+    const finish = (v) => { if (done) return; done = true; clearInterval(poll); clearTimeout(hard); resolve(v); };
+    const stop = (v) => { finish(v); try { ctl.abort(); } catch (e) {} };
+    const hard = setTimeout(() => stop({ status: 0, body: {}, stalled: true }), 180000);
+    const started = Date.now();
+    const poll = setInterval(async () => {
+      if (done || asking || Date.now() - started < 700) return;
+      asking = true;
+      const st = await askOffset(uid);
+      asking = false;
+      if (done) return;
+      if (st && st.done) return stop({ status: 200, body: st });
+      if (st && typeof st.offset === "number") {
+        if (st.offset >= end) return stop({ status: 200, body: { offset: st.offset } });
+        if (st.offset > seen) { seen = st.offset; grewAt = Date.now(); }
+        if (st.offset > offset) onProgress(st.offset);
+      }
+      if (Date.now() - grewAt > 25000) stop({ status: 0, body: {}, stalled: true });
+    }, 700);
+    fetch("/api/upload", {
+      method: "POST", body: data, signal: ctl.signal, cache: "no-store",
+      headers: {
+        "X-Pin": PIN, "X-Device": DEV, "X-Upload-Id": uid, "X-Offset": String(offset), "X-Total": String(f.size),
+        "X-Filename": encodeURIComponent(f.name || "video.mov"), "X-Type": f.type || "",
+        "Content-Type": "application/octet-stream",
+      },
+    }).then(async (r) => {
+      let body = {}; try { body = await r.json(); } catch (e) {}
+      finish({ status: r.status, body });
+    }).catch(() => finish({ status: 0, body: {} }));
+  });
+}
+
+async function upload(file, resume) {
+  const row = document.createElement("div");
+  row.className = "up"; row.innerHTML = '<div class="t"></div><div class="bar"><i></i></div>';
+  const label = row.querySelector(".t"), bar = row.querySelector("i");
+  label.textContent = "準備中：" + file.name;
+  $("uploads").appendChild(row);
+
+  const f = resume ? resume.f : await shrink(file);
+  const mb = (f.size / 1048576).toFixed(1);
+  const uid = resume ? resume.uid : Array.from(crypto.getRandomValues(new Uint8Array(10)), b => b.toString(16).padStart(2, "0")).join("");
+  // 失敗的那一列留著，附「重試」（從斷掉的地方接著傳）和「關閉」
+  const fail = (msg, canRetry = true) => {
+    row.classList.add("err"); label.textContent = msg;
+    row.querySelector(".bar").remove();
+    const acts = document.createElement("div"); acts.className = "acts";
+    if (canRetry) {
+      const again = document.createElement("button"); again.className = "go"; again.textContent = "重試";
+      again.onclick = () => {
+        row.remove();
+        upload(file, { f, uid }).then(item => { if (item && autoShow && !(locked && !isAdmin)) showItem(item.id); });
+      };
+      acts.appendChild(again);
+    }
+    const close = document.createElement("button"); close.textContent = "關閉";
+    close.onclick = () => row.remove();
+    acts.appendChild(close);
+    row.appendChild(acts);
+    return null;
+  };
+  const progress = (sent) => {
+    const pct = Math.min(100, sent / Math.max(1, f.size) * 100);
+    bar.style.width = pct + "%";
+    label.textContent = "上傳中 " + pct.toFixed(0) + "%：" + file.name + "（" + mb + " MB）";
+  };
+  const finished = (item) => {
+    row.remove();
+    if (item.kind === "video") posterFor(f, item.id);
+    if (item.codec === "hevc" && screenHevc === false) {
+      toast("這支影片是 HEVC 格式，電腦目前放不出畫面，請主持人打開 Chrome 的硬體加速", 6000);
+    }
+    return item;
+  };
+  progress(0);
+  uploading(+1);
+  let offset = 0, tries = 0;
+  try {
+    if (resume) {
+      const st = await askOffset(uid);
+      if (st && st.done) return finished(st.item);
+      if (st && typeof st.offset === "number") { offset = st.offset; progress(offset); }
+    }
+    while (true) {
+      let data;
+      try { data = await readChunk(f, offset); }
+      catch (e) { return fail("手機讀不到這個檔案了（iPhone 可能清掉了暫存），請重新選一次：" + file.name, false); }
+      const r = await sendChunk(f, uid, offset, data, progress);
+      data = null;
+      if (r.status === 200 && r.body.done) return finished(r.body.item);
+      if (r.status === 403) { askPin(); return fail("PIN 不對，輸入正確的 PIN 後按重試：" + file.name); }
+      if (r.status === 429) return fail("PIN 錯太多次被暫停，5 分鐘後按重試：" + file.name);
+      if (r.status === 413) return fail("檔案太大（上限 " + (r.body.max_mb || "?") + " MB）：" + file.name, false);
+      if (r.status === 415) return fail("只能傳照片或影片：" + file.name, false);
+      if (r.status === 507) return fail("電腦的硬碟空間不夠了，請告訴主持人：" + file.name, false);
+      if (typeof r.body.offset === "number" && (r.status === 200 || r.status === 409)) {
+        offset = r.body.offset; tries = 0; progress(offset); continue;
+      }
+      // 斷線、逾時、伺服器沒收完 → 等一下，問電腦收到哪裡，再接著傳
+      if (++tries > 8) return fail("上傳失敗（" + (r.status || "連不到電腦") + "），確認手機跟電腦在同一個網路後按重試：" + file.name);
+      label.textContent = (r.stalled ? "卡住了，重新接續中" : "網路不穩，重試中") + "（" + tries + "/8）：" + file.name;
+      await new Promise(res => setTimeout(res, Math.min(8000, 800 * tries)));
+      const st = await askOffset(uid);
+      if (st && st.done) return finished(st.item);
+      if (st && typeof st.offset === "number") { offset = st.offset; progress(offset); }
+    }
+  } finally {
+    uploading(-1);
+  }
+}
+
+// 影片縮圖：在手機本機截第一格（不用網路），傳一張小 JPEG 給電腦
+function makePoster(file) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const v = document.createElement("video");
+    let settled = false;
+    const end = (blob) => { if (settled) return; settled = true; URL.revokeObjectURL(url); v.removeAttribute("src"); v.load(); resolve(blob); };
+    setTimeout(() => end(null), 8000);
+    v.muted = true; v.playsInline = true; v.preload = "auto";
+    v.addEventListener("loadedmetadata", () => { v.currentTime = Math.min(0.5, (v.duration || 1) / 4); });
+    v.addEventListener("seeked", () => {
+      try {
+        const s = Math.min(1, 480 / Math.max(v.videoWidth, v.videoHeight));
+        const c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(v.videoWidth * s)); c.height = Math.max(1, Math.round(v.videoHeight * s));
+        c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+        c.toBlob((b) => end(b), "image/jpeg", 0.8);
+      } catch (e) { end(null); }
+    });
+    v.addEventListener("error", () => end(null));
+    v.src = url;
+    v.load();
+  });
+}
+
+async function posterFor(file, id) {
+  const blob = await makePoster(file);
+  if (!blob) return;
+  fetch("/api/poster", { method: "POST", headers: { "X-Pin": PIN, "X-Device": DEV, "X-Id": id, "Content-Type": "image/jpeg" }, body: blob }).catch(() => {});
+}
+
+// 上傳時不讓手機螢幕自動鎖定。Wake Lock 只能在 https 底下用，
+// 手機連的是 http://區網IP，大多用不了，用不了的時候就顯示「別鎖螢幕」的提醒。
+let wakeLock = null, active = 0;
+const canWake = window.isSecureContext && "wakeLock" in navigator;
+async function uploading(d) {
+  active = Math.max(0, active + d);
+  $("awakeNote").classList.toggle("show", active > 0 && !canWake);
+  try {
+    if (active > 0 && canWake && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request("screen");
+      wakeLock.addEventListener("release", () => { wakeLock = null; });
+    } else if (active === 0 && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) {}
+}
+
+// ---------- 即時同步 ----------
+let es;
+function connect() {
+  if (es) es.close();
+  es = new EventSource("/events?" + auth());
+  es.onopen = () => $("dot").classList.add("on");
+  es.onerror = () => {
+    $("dot").classList.remove("on");
+    fetch("/api/state", { headers: { "X-Pin": PIN, "X-Device": DEV } }).then(r => {
+      if (r.status === 403) { es.close(); askPin(); }
+      else if (r.status === 429) { es.close(); toast("PIN 錯太多次，被暫停 5 分鐘，請稍後重新整理", 6000); }
+    }).catch(() => {});
+  };
+  es.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.type === "state") {
+      lib = m.library; current = m.current; muted = m.muted;
+      locked = !!m.locked; isAdmin = !!m.admin; screenHevc = m.screenHevc;
+      render();
+    }
+    else if (m.type === "error") {
+      toast(m.error === "nopicture" ? "電腦只放得出聲音沒有畫面：請開 Chrome 的硬體加速（見說明）"
+        : m.kind === "video" ? "電腦播不了這支影片，可能是格式問題（見說明）" : "電腦顯示不了這個檔案", 5000);
+    }
+  };
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && (!es || es.readyState === 2)) connect(); });
+if (PIN) connect(); else askPin();
+render();
+</script>
+</body>
+</html>

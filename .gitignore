@@ -1,0 +1,13 @@
+# 上傳的照片／影片、PIN 和登入密鑰都在這裡，絕對不能放上 GitHub
+media/
+
+# 暫存檔
+*.part
+*.tmp
+__pycache__/
+*.pyc
+
+# 系統檔
+.DS_Store
+Thumbs.db
+desktop.ini

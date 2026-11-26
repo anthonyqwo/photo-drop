@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photo Drop · 投影</title>
+<style>
+  :root { --accent: #ffb547; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #000; color: #eee; overflow: hidden;
+    font-family: -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+  body.hide-cursor { cursor: none; }
+
+  #stage { position: fixed; inset: 0; }
+  .layer { position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: contain; opacity: 0; transition: opacity .6s ease; background: #000; }
+  .layer.on { opacity: 1; }
+
+  /* 開始畫面（含 QR，點下去之後就不會再出現，觀眾看不到 PIN） */
+  #intro { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    gap: 6vw; background: radial-gradient(circle at 30% 30%, #2a2135, #0b0b10 70%);
+    cursor: pointer; z-index: 10; padding: 4vw; transition: opacity .5s; }
+  #intro.gone { opacity: 0; pointer-events: none; }
+  #intro h1 { font-size: clamp(36px, 6vw, 84px); letter-spacing: .02em; }
+  #intro h1 span { color: var(--accent); }
+  #intro p { margin-top: 1.2em; font-size: clamp(14px, 1.5vw, 20px); color: #aaa; line-height: 1.8; }
+  #intro code { color: #fff; background: #ffffff14; padding: .15em .5em; border-radius: 6px;
+    font-size: .95em; word-break: break-all; }
+  #intro .go { display: inline-block; margin-top: 2em; padding: .8em 1.6em; border-radius: 999px;
+    background: var(--accent); color: #1a1200; font-weight: 700; font-size: clamp(14px, 1.4vw, 20px); }
+  #qr { width: min(32vw, 46vh); aspect-ratio: 1; background: #fff; border-radius: 18px; padding: 14px;
+    display: none; }
+  #qr svg { width: 100%; height: 100%; display: block; }
+
+  #status { position: fixed; right: 14px; bottom: 12px; font-size: 12px; color: #666;
+    z-index: 5; transition: opacity .4s; }
+  #status.ok { opacity: 0; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+
+<div id="intro">
+  <div id="qr"></div>
+  <div>
+    <h1>Photo <span>Drop</span></h1>
+    <p>用手機掃 QR Code，或打開：<br><code id="url">（讀取中…）</code><br>
+       PIN：<code id="pin">—</code></p>
+    <p>快捷鍵：F 全螢幕　B 黑屏　空白鍵 播放／暫停影片<br>L 鎖定投影（手機只能上傳）　Q 再次顯示這個連線畫面</p>
+    <div class="go">點一下開始（進入全螢幕）</div>
+  </div>
+</div>
+
+<div id="status">連線中…</div>
+
+<script>
+const k = new URLSearchParams(location.search).get("k") || "";
+const q = k ? "?k=" + encodeURIComponent(k) : "";
+const stage = document.getElementById("stage");
+const statusEl = document.getElementById("status");
+let shownId = null;
+let muted = false;
+let started = false;
+
+// 連線資訊（只有電腦本機拿得到）
+fetch("/api/connect").then(r => r.ok ? r.json() : null).then(d => {
+  if (!d) return;
+  document.getElementById("url").textContent = d.urls[0];
+  document.getElementById("pin").textContent = d.pin;
+  if (d.qr) { const el = document.getElementById("qr"); el.innerHTML = d.qr; el.style.display = "block"; }
+}).catch(() => {});
+
+// 這個分頁已經開始投影過（例如重新整理、Chrome 當掉重開）→ 不要再把 QR Code 和 PIN 秀給觀眾看，
+// 直接回到投影畫面。要再看連線資訊按 Q。
+let resumed = false;
+try { resumed = sessionStorage.getItem("pd-started") === "1"; } catch (e) {}
+if (resumed) document.getElementById("intro").classList.add("gone");
+
+function start() {
+  if (started) return;
+  started = true;
+  try { sessionStorage.setItem("pd-started", "1"); } catch (e) {}
+  document.getElementById("intro").classList.add("gone");
+  goFullscreen();
+  // 解鎖有聲自動播放
+  const v = currentVideo(); if (v) { v.muted = muted; v.play().catch(() => {}); }
+}
+document.getElementById("intro").addEventListener("click", start);
+// 重新整理後沒有開始畫面，點畫面任何地方一樣能恢復全螢幕和聲音
+addEventListener("click", () => { if (!started) start(); });
+
+function showIntro() {
+  started = false;
+  document.getElementById("intro").classList.remove("gone");
+}
+
+let flashT;
+function flash(msg) {
+  statusEl.textContent = msg; statusEl.classList.remove("ok");
+  clearTimeout(flashT);
+  flashT = setTimeout(() => { statusEl.classList.add("ok"); }, 2500);
+}
+
+function goFullscreen() {
+  const el = document.documentElement;
+  if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen().catch(() => {});
+}
+
+function currentVideo() {
+  const els = stage.querySelectorAll(".layer.on");
+  const last = els[els.length - 1];
+  return last && last.tagName === "VIDEO" ? last : null;
+}
+
+function clearOld(except) {
+  for (const el of [...stage.children]) {
+    if (el === except) continue;
+    el.classList.remove("on");
+    if (el.tagName === "VIDEO") el.pause();
+    setTimeout(() => el.remove(), 700);
+  }
+}
+
+function show(item) {
+  if (!item) return blank();
+  if (item.id === shownId) return;
+  shownId = item.id;
+  const src = "/media/" + encodeURIComponent(item.file) + q;
+  let el;
+  if (item.kind === "video") {
+    el = document.createElement("video");
+    el.src = src;
+    el.playsInline = true;
+    el.preload = "auto";
+    el.muted = muted || !started;   // 還沒點開始前瀏覽器不讓有聲自動播放
+    el.addEventListener("loadeddata", () => {
+      // 有聲音但寬高是 0 = 瀏覽器解不開畫面（通常是 iPhone 的 HEVC，而 Chrome 沒開硬體加速）。
+      // 這種情況瀏覽器不會報錯，只會黑畫面放聲音，所以自己檢查並回報
+      if (!el.videoWidth || !el.videoHeight) {
+        reportError(item, "nopicture", "這支影片電腦解不開畫面（可能是 HEVC 格式）：" + item.name);
+      }
+      reveal(el); el.play().catch(() => { el.muted = true; el.play(); });
+    }, { once: true });
+  } else {
+    el = document.createElement("img");
+    el.src = src;
+    el.decoding = "async";
+    el.addEventListener("load", () => reveal(el), { once: true });
+  }
+  el.className = "layer";
+  el.addEventListener("error", () => {
+    reportError(item, el.error ? "MediaError " + el.error.code : "load error", "這個檔案瀏覽器播不了：" + item.name);
+  });
+  stage.appendChild(el);
+}
+
+function reportError(item, err, msg) {
+  statusEl.textContent = msg; statusEl.classList.remove("ok");
+  fetch("/api/report" + q, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: item.id, error: err }) }).catch(() => {});
+}
+
+function reveal(el) {
+  if (!el.isConnected) return;
+  requestAnimationFrame(() => { el.classList.add("on"); clearOld(el); });
+}
+
+function blank() {
+  shownId = null;
+  clearOld(null);
+}
+
+function videoAction(a) {
+  const v = currentVideo();
+  if (a === "mute") { muted = true; if (v) v.muted = true; return; }
+  if (a === "unmute") { muted = false; if (v) v.muted = false; return; }
+  if (!v) return;
+  if (a === "play") v.play();
+  else if (a === "pause") v.pause();
+  else if (a === "toggle") v.paused ? v.play() : v.pause();
+  else if (a === "restart") { v.currentTime = 0; v.play(); }
+}
+
+let locked = false;
+const hevcOk = document.createElement("video").canPlayType('video/mp4; codecs="hvc1.1.6.L93.B0"') !== "";
+function reportCaps() {
+  fetch("/api/caps" + q, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ hevc: hevcOk }) }).catch(() => {});
+}
+
+function connect() {
+  const es = new EventSource("/events" + q);
+  es.onopen = () => { statusEl.textContent = "已連線"; statusEl.classList.add("ok"); reportCaps(); };
+  es.onerror = () => { statusEl.textContent = "斷線，重新連線中…"; statusEl.classList.remove("ok"); };
+  es.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.type === "state") {
+      muted = m.muted;
+      locked = !!m.locked;
+      const item = m.library.find(x => x.id === m.current);
+      if ((item ? item.id : null) !== shownId) show(item);
+    } else if (m.type === "show") show(m.item);
+    else if (m.type === "blank") blank();
+    else if (m.type === "video") videoAction(m.action);
+  };
+}
+connect();
+
+// 鍵盤
+addEventListener("keydown", (e) => {
+  if (e.key === "f" || e.key === "F") { start(); goFullscreen(); }
+  else if (e.key === "b" || e.key === "B") fetch("/api/blank" + q, { method: "POST" });
+  else if (e.key === " ") { e.preventDefault(); videoAction("toggle"); }
+  else if (e.key === "Enter") start();
+  else if (e.key === "q" || e.key === "Q") showIntro();
+  else if (e.key === "l" || e.key === "L") {
+    const on = !locked;
+    fetch("/api/lock" + q, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ on }) }).then(r => {
+        if (r.ok) flash(on ? "🔒 已鎖定投影：手機只能上傳" : "🔓 已解除鎖定：手機可以自己投影");
+      }).catch(() => {});
+  }
+});
+
+// 滑鼠閒置就隱藏游標
+let t;
+addEventListener("mousemove", () => {
+  document.body.classList.remove("hide-cursor");
+  clearTimeout(t);
+  t = setTimeout(() => document.body.classList.add("hide-cursor"), 1500);
+});
+</script>
+</body>
+</html>
